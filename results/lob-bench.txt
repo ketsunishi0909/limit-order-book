@@ -1,0 +1,10 @@
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench
+workload:        1,000,000 ops (seed 42): 749,883 places, 250,117 cancels
+trades:          623,683; resting at end: 72,868 orders, 39 bid / 39 ask levels
+throughput:      5,584,143 ops/sec (median of 5; min 3,174,430, max 6,968,821)
+latency p50:     250 ns
+latency p99:     1,125 ns
+latency p99.9:   3,583 ns
+latency max:     68,715,833 ns
+allocated/op:    63.3 bytes; gen0 GCs per run: 7
+runtime:         .NET 10.0.15, macOS 27.2.1 Arm64, 10 CPUs

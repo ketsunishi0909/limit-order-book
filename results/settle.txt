@@ -1,0 +1,10 @@
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- settle --ledger http://localhost:8080
+run e0cfc0a70748: setting up 20 traders in http://localhost:8080
+matched 5,000 ops into 2,968 trades
+settled 2,968 trades as 5,936 transfers in 1.8s (3,382 transfers/s), 0 failed
+re-settled first 200 trades: 200/200 were idempotent replays
+ledger matches the engine's trades for all 40 trader accounts
+
+-- afterwards, in the ledger's Postgres:
+SELECT count(*) FROM ledger_invariant_violations();   -- 0
+SELECT count(*) FROM outbox WHERE published_at IS NULL; -- 0

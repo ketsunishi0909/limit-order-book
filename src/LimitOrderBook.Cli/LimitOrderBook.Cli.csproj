@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>LimitOrderBook.Cli</RootNamespace>
+    <AssemblyName>lob</AssemblyName>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <TieredPGO>true</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LimitOrderBook/LimitOrderBook.csproj" />
+    <ProjectReference Include="../LimitOrderBook.Settlement/LimitOrderBook.Settlement.csproj" />
+  </ItemGroup>
+</Project>

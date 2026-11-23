@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>LimitOrderBook.Settlement</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../LimitOrderBook/LimitOrderBook.csproj" />
+  </ItemGroup>
+</Project>

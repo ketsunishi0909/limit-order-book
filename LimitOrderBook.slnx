@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LimitOrderBook/LimitOrderBook.csproj" />
+    <Project Path="src/LimitOrderBook.Settlement/LimitOrderBook.Settlement.csproj" />
+    <Project Path="src/LimitOrderBook.Cli/LimitOrderBook.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/LimitOrderBook.Tests/LimitOrderBook.Tests.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/LimitOrderBook.Benchmarks/LimitOrderBook.Benchmarks.csproj" />
+  </Folder>
+</Solution>
