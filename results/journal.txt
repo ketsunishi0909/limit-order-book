@@ -1,0 +1,12 @@
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- journal
+1,000,000 full-mix ops (seed 42) in $TMPDIR/lob-journal
+  no journal                            6,692,589 ops/s
+  buffered (write per 1,000)            2,453,445 ops/s
+  process-crash-safe (write per op)       331,438 ops/s
+  group commit (fsync per 1,000)          240,577 ops/s
+  fsync every op                              289 ops/s  (first 20,000 ops)
+crash: journal cut at byte 40,170,858 of 57,386,936
+  recovered 699,981 commands in 286 ms (2,447,918 commands/s); discarded 65 torn bytes (incomplete record)
+  recovered book matches a book that applied the same 699,981 commands without crashing
+snapshot: 1,629,753 bytes for 31,856 resting orders and 73 stops
+  recovery from snapshot: 32 ms (replayed 0 journal records)

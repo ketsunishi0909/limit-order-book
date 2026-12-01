@@ -1,10 +1,56 @@
-$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench
+# Same session, same machine, run back to back. Absolute numbers on this laptop vary up to 2x between sessions; compare within a file.
+
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench   # main (before this change)
 workload:        1,000,000 ops (seed 42): 749,883 places, 250,117 cancels
 trades:          623,683; resting at end: 72,868 orders, 39 bid / 39 ask levels
-throughput:      5,584,143 ops/sec (median of 5; min 3,174,430, max 6,968,821)
-latency p50:     250 ns
-latency p99:     1,125 ns
-latency p99.9:   3,583 ns
-latency max:     68,715,833 ns
+throughput:      6,930,319 ops/sec (median of 5; min 6,732,320, max 6,976,566)
+latency p50:     83 ns
+latency p99:     375 ns
+latency p99.9:   750 ns
+latency max:     15,077,916 ns
 allocated/op:    63.3 bytes; gen0 GCs per run: 7
+runtime:         .NET 10.0.15, macOS 27.2.1 Arm64, 10 CPUs
+
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench --pooling off
+workload:        1,000,000 ops (seed 42, basic mix, pooling off): 749,883 places, 0 amends, 250,117 cancels
+trades:          623,683; resting at end: 72,868 orders, 0 pending stops, 39 bid / 39 ask levels
+throughput:      6,409,669 ops/sec (median of 5; min 5,500,375, max 6,748,021)
+latency p50:     83 ns
+latency p99:     417 ns
+latency p99.9:   875 ns
+latency max:     14,338,458 ns
+allocated/op:    70.5 bytes; gen0 GCs per run: 7
+runtime:         .NET 10.0.15, macOS 27.2.1 Arm64, 10 CPUs
+
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench --pooling on
+workload:        1,000,000 ops (seed 42, basic mix, pooling on): 749,883 places, 0 amends, 250,117 cancels
+trades:          623,683; resting at end: 72,868 orders, 0 pending stops, 39 bid / 39 ask levels
+throughput:      7,440,615 ops/sec (median of 5; min 6,580,341, max 8,261,561)
+latency p50:     83 ns
+latency p99:     416 ns
+latency p99.9:   1,041 ns
+latency max:     13,828,042 ns
+allocated/op:    21.9 bytes; gen0 GCs per run: 2
+runtime:         .NET 10.0.15, macOS 27.2.1 Arm64, 10 CPUs
+
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench --mix full --pooling off
+workload:        1,000,000 ops (seed 42, full mix, pooling off): 699,572 places, 100,360 amends, 200,068 cancels
+trades:          800,927; resting at end: 46,421 orders, 9 pending stops, 39 bid / 35 ask levels
+throughput:      6,425,707 ops/sec (median of 5; min 6,136,535, max 6,530,838)
+latency p50:     84 ns
+latency p99:     667 ns
+latency p99.9:   1,875 ns
+latency max:     8,705,667 ns
+allocated/op:    71.2 bytes; gen0 GCs per run: 9
+runtime:         .NET 10.0.15, macOS 27.2.1 Arm64, 10 CPUs
+
+$ dotnet run -c Release --project src/LimitOrderBook.Cli -- bench --mix full --pooling on
+workload:        1,000,000 ops (seed 42, full mix, pooling on): 699,572 places, 100,360 amends, 200,068 cancels
+trades:          800,927; resting at end: 46,421 orders, 9 pending stops, 39 bid / 35 ask levels
+throughput:      6,755,068 ops/sec (median of 5; min 6,425,682, max 6,982,538)
+latency p50:     125 ns
+latency p99:     875 ns
+latency p99.9:   1,958 ns
+latency max:     18,518,917 ns
+allocated/op:    29.8 bytes; gen0 GCs per run: 3
 runtime:         .NET 10.0.15, macOS 27.2.1 Arm64, 10 CPUs
