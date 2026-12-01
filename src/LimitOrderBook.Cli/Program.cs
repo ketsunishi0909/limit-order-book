@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using LimitOrderBook;
+using LimitOrderBook.Persistence;
 using LimitOrderBook.Settlement;
 
 return args.FirstOrDefault() switch
 {
     "bench" => Bench.Run(Args.Parse(args[1..])),
     "settle" => await Settle.RunAsync(Args.Parse(args[1..])),
+    "journal" => JournalDemo.Run(Args.Parse(args[1..])),
     _ => Usage(),
 };
 
@@ -14,8 +16,14 @@ static int Usage()
 {
     Console.WriteLine("""
         usage:
-          lob bench  [--orders 1000000] [--seed 42]
+          lob bench  [--orders 1000000] [--seed 42] [--mix basic|full] [--pooling on|off]
               Replay a seeded order stream; report throughput and per-order latency.
+              basic: limit, market and cancel. full: also amends, stops, icebergs,
+              fill-or-kill and post-only orders.
+          lob journal [--orders 1000000] [--seed 42] [--dir <temp>]
+              Journal a full-mix stream at each durability level, then crash it
+              (cut the journal mid-record), recover, and check the recovered book
+              against one that never crashed. Reports throughput and recovery time.
           lob settle [--ledger http://localhost:8080] [--orders 5000] [--traders 20] [--seed 7] [--concurrency 16]
               Match a stream, settle every trade in the payments ledger, and check
               the ledger's balances against the engine's trades.
@@ -50,13 +58,16 @@ static class Bench
     {
         int n = a.Int("orders", 1_000_000);
         int seed = a.Int("seed", 42);
-        var ops = Workload.Generate(n, seed);
+        string mix = a.Str("mix", "basic");
+        bool pooling = a.Str("pooling", "on") != "off";
+        var ops = Workload.Generate(n, seed, mix == "full" ? Workload.Options.FullMix : null);
         int places = ops.Count(o => o.Kind == OpKind.Place);
+        int amends = ops.Count(o => o.Kind == OpKind.Amend);
 
         // Warm-up: let tiered JIT and PGO settle before measuring.
         for (int i = 0; i < 3; i++)
         {
-            Replay(ops);
+            Replay(ops, pooling);
         }
 
         // Throughput: whole stream, no per-op timing overhead.
@@ -72,7 +83,7 @@ static class Bench
             long alloc0 = GC.GetAllocatedBytesForCurrentThread();
             int gc0 = GC.CollectionCount(0);
             long t0 = Stopwatch.GetTimestamp();
-            book = Replay(ops);
+            book = Replay(ops, pooling);
             double secs = Stopwatch.GetElapsedTime(t0).TotalSeconds;
             rates[r] = n / secs;
             allocated = GC.GetAllocatedBytesForCurrentThread() - alloc0;
@@ -83,7 +94,7 @@ static class Bench
         // Latency: time each operation individually. Stopwatch adds ~20-40 ns
         // per sample, so these are upper bounds.
         var ticks = new long[n];
-        var timed = new OrderBook();
+        var timed = new OrderBook(pooling: pooling);
         for (int i = 0; i < n; i++)
         {
             long t0 = Stopwatch.GetTimestamp();
@@ -94,8 +105,8 @@ static class Bench
         double Ns(double p) => ticks[Math.Min(n - 1, (int)(p * n))] * 1e9 / Stopwatch.Frequency;
 
         Console.WriteLine($"""
-            workload:        {n:N0} ops (seed {seed}): {places:N0} places, {n - places:N0} cancels
-            trades:          {book.TradeCount:N0}; resting at end: {book.OrderCount:N0} orders, {book.LevelCount(Side.Buy)} bid / {book.LevelCount(Side.Sell)} ask levels
+            workload:        {n:N0} ops (seed {seed}, {mix} mix, pooling {(pooling ? "on" : "off")}): {places:N0} places, {amends:N0} amends, {n - places - amends:N0} cancels
+            trades:          {book.TradeCount:N0}; resting at end: {book.OrderCount:N0} orders, {book.PendingStopCount:N0} pending stops, {book.LevelCount(Side.Buy)} bid / {book.LevelCount(Side.Sell)} ask levels
             throughput:      {rates[runs / 2]:N0} ops/sec (median of {runs}; min {rates[0]:N0}, max {rates[^1]:N0})
             latency p50:     {Ns(0.50):N0} ns
             latency p99:     {Ns(0.99):N0} ns
@@ -107,9 +118,9 @@ static class Bench
         return 0;
     }
 
-    private static OrderBook Replay(Op[] ops)
+    private static OrderBook Replay(Op[] ops, bool pooling)
     {
-        var book = new OrderBook();
+        var book = new OrderBook(pooling: pooling);
         foreach (ref readonly var op in ops.AsSpan())
         {
             Workload.Apply(book, op);
@@ -235,5 +246,122 @@ static class Settle
         {
             throw new InvalidOperationException($"{what}: {outcome.HttpStatus} {outcome.ErrorCode}");
         }
+    }
+}
+
+static class JournalDemo
+{
+    public static int Run(Args a)
+    {
+        int n = a.Int("orders", 1_000_000);
+        int seed = a.Int("seed", 42);
+        string root = a.Str("dir", Path.Combine(Path.GetTempPath(), "lob-journal-" + Guid.NewGuid().ToString("N")[..8]));
+        var ops = Workload.Generate(n, seed, Workload.Options.FullMix);
+        Console.WriteLine($"{n:N0} full-mix ops (seed {seed}) in {root}");
+
+        // Warm-up, so that JIT compilation is not timed: run the engine and the
+        // journal code on a throwaway copy first.
+        string warmDir = Path.Combine(root, "warmup");
+        using (var j = JournaledOrderBook.Open(warmDir, options: JournalOptions.Buffered))
+        {
+            foreach (var op in ops.AsSpan(0, Math.Min(n, 200_000)))
+            {
+                j.Apply(op);
+            }
+        }
+        using (var j = JournaledOrderBook.Open(warmDir))
+        {
+            j.Checkpoint();
+        }
+        JournaledOrderBook.Recover(warmDir);
+        for (int w = 0; w < 2; w++)
+        {
+            var warm = new OrderBook();
+            foreach (ref readonly var op in ops.AsSpan())
+            {
+                Workload.Apply(warm, op);
+            }
+        }
+
+        // Baseline: the same stream with no journal at all.
+        var plain = new OrderBook();
+        long t0 = Stopwatch.GetTimestamp();
+        foreach (ref readonly var op in ops.AsSpan())
+        {
+            Workload.Apply(plain, op);
+        }
+        Console.WriteLine($"  {"no journal",-34} {n / Stopwatch.GetElapsedTime(t0).TotalSeconds,12:N0} ops/s");
+
+        // fsync per command is far slower; time it on a prefix.
+        var modes = new (string Name, JournalOptions Options, int Ops)[]
+        {
+            ("buffered (write per 1,000)", JournalOptions.Buffered, n),
+            ("process-crash-safe (write per op)", JournalOptions.ProcessCrashSafe, n),
+            ("group commit (fsync per 1,000)", JournalOptions.GroupCommit, n),
+            ("fsync every op", JournalOptions.EveryCommandSynced, Math.Min(n, 20_000)),
+        };
+        string? fullJournalDir = null;
+        foreach (var (name, options, count) in modes)
+        {
+            string dir = Path.Combine(root, name.Split(' ')[0] + (options.Fsync ? "-fsync" : "") + options.FlushEveryRecords);
+            Directory.CreateDirectory(dir);
+            t0 = Stopwatch.GetTimestamp();
+            using (var j = JournaledOrderBook.Open(dir, options: options))
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    j.Apply(ops[i]);
+                }
+            }
+            double secs = Stopwatch.GetElapsedTime(t0).TotalSeconds;
+            string suffix = count < n ? $"  (first {count:N0} ops)" : "";
+            Console.WriteLine($"  {name,-34} {count / secs,12:N0} ops/s{suffix}");
+            fullJournalDir ??= dir;
+        }
+
+        // Crash: cut the journal in the middle of a record near 70%.
+        string journal = Path.Combine(fullJournalDir!, JournaledOrderBook.JournalFile);
+        long size = new FileInfo(journal).Length;
+        long cut = size * 7 / 10 + 3;
+        using (var f = new FileStream(journal, FileMode.Open, FileAccess.Write))
+        {
+            f.SetLength(cut);
+        }
+        var (recovered, r) = JournaledOrderBook.Recover(fullJournalDir!);
+        var reference = new OrderBook();
+        for (long i = 0; i < r.RecordsReplayed; i++)
+        {
+            Workload.Apply(reference, ops[i]);
+        }
+        bool same = Snapshot(recovered).AsSpan().SequenceEqual(Snapshot(reference));
+        Console.WriteLine($"""
+            crash: journal cut at byte {cut:N0} of {size:N0}
+              recovered {r.RecordsReplayed:N0} commands in {r.Elapsed.TotalMilliseconds:N0} ms ({r.RecordsReplayed / r.Elapsed.TotalSeconds:N0} commands/s); discarded {r.DiscardedBytes} torn bytes ({r.DiscardReason})
+              recovered book {(same ? "matches" : "DOES NOT MATCH")} a book that applied the same {r.RecordsReplayed:N0} commands without crashing
+            """);
+
+        // Snapshot: checkpoint, then recovery only loads the snapshot.
+        using (var j = JournaledOrderBook.Open(fullJournalDir!))
+        {
+            j.Checkpoint();
+        }
+        var (_, fromSnapshot) = JournaledOrderBook.Recover(fullJournalDir!);
+        Console.WriteLine($"""
+            snapshot: {new FileInfo(Path.Combine(fullJournalDir!, JournaledOrderBook.SnapshotFile)).Length:N0} bytes for {recovered.OrderCount:N0} resting orders and {recovered.PendingStopCount:N0} stops
+              recovery from snapshot: {fromSnapshot.Elapsed.TotalMilliseconds:N0} ms (replayed {fromSnapshot.RecordsReplayed} journal records)
+            """);
+
+        if (!a.Str("keep", "no").Equals("yes"))
+        {
+            Directory.Delete(root, recursive: true);
+        }
+        return same ? 0 : 1;
+    }
+
+    private static byte[] Snapshot(OrderBook book)
+    {
+        using var ms = new MemoryStream();
+        book.WriteSnapshot(ms);
+        return ms.ToArray();
     }
 }
