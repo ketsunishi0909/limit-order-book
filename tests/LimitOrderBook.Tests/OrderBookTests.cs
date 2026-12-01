@@ -231,7 +231,7 @@ public class OrderBookTests
             }
             else
             {
-                _book.Cancel(op.CancelId);
+                _book.Cancel(op.OrderId);
             }
         }
         Assert.True(places > 30_000);

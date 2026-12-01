@@ -13,6 +13,7 @@ public class MatchingBenchmarks
 {
     private const int N = 100_000;
     private Op[] _mixed = [];
+    private Op[] _fullMix = [];
     private OrderRequest[] _resting = [];
     private OrderRequest[] _crossing = [];
 
@@ -21,6 +22,9 @@ public class MatchingBenchmarks
     {
         // Realistic mix: 70% limits around the mid, 5% market, 25% cancels.
         _mixed = Workload.Generate(N, seed: 42);
+
+        // Every order type: amends, stops, icebergs, fill-or-kill, post-only.
+        _fullMix = Workload.Generate(N, seed: 42, Workload.Options.FullMix);
 
         // Orders that never cross: measures inserting into the book.
         var rng = new Random(1);
@@ -39,6 +43,17 @@ public class MatchingBenchmarks
     {
         var book = new OrderBook();
         foreach (ref readonly var op in _mixed.AsSpan())
+        {
+            Workload.Apply(book, op);
+        }
+        return book.OrderCount;
+    }
+
+    [Benchmark(OperationsPerInvoke = N, Description = "full mix (all order types)")]
+    public int FullMixStream()
+    {
+        var book = new OrderBook();
+        foreach (ref readonly var op in _fullMix.AsSpan())
         {
             Workload.Apply(book, op);
         }
